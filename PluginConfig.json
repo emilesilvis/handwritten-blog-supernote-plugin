@@ -4,8 +4,13 @@
   "pluginID": "hwblog147device1",
   "iconPath": "assets/icon.png",
   "desc": "Send the open NOTE to a private handwritten.blog draft",
-  "versionCode": "5",
-  "versionName": "0.0.5",
+  "uses-permissions": [
+    "plugin.permission.INTERNET",
+    "plugin.permission.FILE:READ",
+    "plugin.permission.FILE:WRITE"
+  ],
+  "versionCode": "6",
+  "versionName": "0.0.6",
   "jsMainPath": "index",
   "author": "handwritten.blog"
 }

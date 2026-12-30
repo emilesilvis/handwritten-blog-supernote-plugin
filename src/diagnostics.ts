@@ -1,4 +1,6 @@
-export const PLUGIN_VERSION = '0.0.5';
+import {versionName} from '../PluginConfig.json';
+
+export const PLUGIN_VERSION = versionName;
 
 export type DiagnosticEventKind = 'stage' | 'call' | 'ok' | 'error';
 
