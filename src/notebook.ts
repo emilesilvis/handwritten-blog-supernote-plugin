@@ -8,6 +8,7 @@ import {
   PluginNoteAPI,
 } from 'sn-plugin-lib';
 import {fileUri, RenderedPage} from './api';
+import {requirePermission} from './permissions';
 import {
   callOptionalPluginHost,
   callPluginHost,
@@ -27,10 +28,11 @@ export type NotebookContext = {
 type APIResponse<T> = {
   success: boolean;
   result?: T | null;
-  error?: {message?: string} | null;
+  error?: {code?: number; message?: string} | null;
 };
 
 export async function currentNotebook(): Promise<NotebookContext> {
+  await requirePermission('FILE:READ');
   const forceSaved = await saveCurrentNotebookIfSupported();
 
   const pathResult = asResponse<string>(
@@ -80,6 +82,7 @@ export async function renderNotebook(
   notebook: NotebookContext,
   onProgress: (page: number, total: number) => void,
 ): Promise<{pages: RenderedPage[]; revisionDigest: string}> {
+  await requirePermission('FILE:READ');
   const pages: RenderedPage[] = [];
   const outputDirectory = `${notebook.pluginDirectory}/handwritten-blog-render`;
   const outputExists = await callPluginHost('FileUtils.exists', () =>
@@ -174,8 +177,21 @@ async function saveCurrentNotebookIfSupported(): Promise<boolean> {
   if (response === undefined) {
     return false;
   }
-  const saved = asResponse<boolean>(response);
-  requireResult(saved, 'The open NOTE could not be saved.');
+  let saved = asResponse<boolean>(response);
+  // Only a host that explicitly rejects this save for missing write access
+  // needs a prompt. Private render files never require shared file access.
+  if (!saved.success && saved.error?.code === 1501) {
+    await requirePermission('FILE:WRITE');
+    saved = asResponse<boolean>(
+      await callPluginHost('PluginNoteAPI.saveCurrentNote', () =>
+        PluginNoteAPI.saveCurrentNote(),
+      ),
+    );
+  }
+  const failure = 'The open NOTE could not be saved.';
+  if (!requireResult(saved, failure)) {
+    throw new Error(failure);
+  }
   return true;
 }
 

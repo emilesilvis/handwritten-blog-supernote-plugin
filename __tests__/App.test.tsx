@@ -3,7 +3,8 @@ import {Text} from 'react-native';
 import TestRenderer, {act} from 'react-test-renderer';
 import {PluginFileAPI} from 'sn-plugin-lib';
 import App from '../App';
-import {pair} from '../src/api';
+import {API_BASE_URL} from '../src/api';
+import {PLUGIN_VERSION} from '../src/diagnostics';
 
 jest.mock('sn-plugin-lib', () => {
   const response = <T,>(result: T) => ({success: true, result, error: null});
@@ -13,15 +14,15 @@ jest.mock('sn-plugin-lib', () => {
       deleteDir: jest.fn().mockResolvedValue(true),
       deleteFile: jest.fn().mockResolvedValue(true),
       exists: jest.fn().mockResolvedValue(true),
-      listFiles: jest.fn().mockResolvedValue([
-        {path: '/plugin/PluginConfig.json', type: 1},
-      ]),
+      listFiles: jest
+        .fn()
+        .mockResolvedValue([{path: '/plugin/PluginConfig.json', type: 1}]),
       makeDir: jest.fn().mockResolvedValue(true),
     },
     PluginCommAPI: {
-      getCurrentFilePath: jest.fn().mockResolvedValue(
-        response('/storage/emulated/0/Note/Morning.note'),
-      ),
+      getCurrentFilePath: jest
+        .fn()
+        .mockResolvedValue(response('/storage/emulated/0/Note/Morning.note')),
     },
     PluginDocAPI: {
       getCurrentTotalPages: jest.fn().mockResolvedValue(response(1)),
@@ -33,29 +34,13 @@ jest.mock('sn-plugin-lib', () => {
         .mockRejectedValue(new TypeError('undefined is not a function')),
     },
     PluginManager: {
+      hasPermission: jest.fn().mockResolvedValue(1),
       closePluginView: jest.fn(),
       getPluginDirPath: jest.fn().mockResolvedValue('/plugin'),
     },
     PluginNoteAPI: {
       saveCurrentNote: jest.fn().mockResolvedValue(response(true)),
     },
-  };
-});
-
-jest.mock('../src/api', () => {
-  const actual = jest.requireActual('../src/api');
-  return {
-    ...actual,
-    pair: jest.fn().mockResolvedValue({
-      bearer: 'sn_local_repro',
-      upload_url: 'https://example.test/imports',
-    }),
-    uploadNotebook: jest.fn().mockResolvedValue({
-      status: 'accepted',
-      source_id: '00000000-0000-4000-8000-000000000000',
-      revision_digest: '0'.repeat(64),
-      post_id: 1,
-    }),
   };
 });
 
@@ -67,10 +52,26 @@ function visibleText(renderer: TestRenderer.ReactTestRenderer): string {
     .join(' ');
 }
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 test('sends with the current-document page-count fallback', async () => {
-  global.fetch = jest.fn().mockResolvedValue({
-    arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
-  }) as jest.Mock;
+  const uploadUrl = 'https://example.test/imports';
+  const network = jest
+    .spyOn(global, 'fetch')
+    .mockRejectedValue(new Error('Unexpected request'))
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({bearer: 'sn_local_repro', upload_url: uploadUrl}),
+    } as Response)
+    .mockResolvedValueOnce({
+      arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+    } as Response)
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({status: 'accepted'}),
+    } as Response);
 
   let renderer!: TestRenderer.ReactTestRenderer;
   await act(async () => {
@@ -87,7 +88,13 @@ test('sends with the current-document page-count fallback', async () => {
       .findByProps({accessibilityRole: 'button', disabled: false})
       .props.onPress();
   });
-  expect(pair).toHaveBeenCalledWith('ABCD-EFGH');
+  expect(network).toHaveBeenCalledWith(
+    API_BASE_URL + '/pairings',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({code: 'ABCD-EFGH'}),
+    }),
+  );
 
   await act(async () => {
     await renderer.root
@@ -95,6 +102,13 @@ test('sends with the current-document page-count fallback', async () => {
       .props.onPress();
   });
 
+  expect(network).toHaveBeenCalledWith(
+    uploadUrl,
+    expect.objectContaining({
+      headers: {Authorization: 'Bearer sn_local_repro'},
+      body: expect.any(FormData),
+    }),
+  );
   expect(visibleText(renderer)).toContain('Upload accepted');
   expect(visibleText(renderer)).not.toContain('undefined is not a function');
 
@@ -109,7 +123,7 @@ test('sends with the current-document page-count fallback', async () => {
 
   const diagnostic = visibleText(renderer);
   expect(diagnostic).toContain('Diagnostic trace');
-  expect(diagnostic).toContain('Plugin 0.0.5');
+  expect(diagnostic).toContain('Plugin ' + PLUGIN_VERSION);
   expect(diagnostic).toContain('STAGE render NOTE');
   expect(diagnostic).toContain('CALL PluginFileAPI.generateNotePng');
   expect(diagnostic).toContain(

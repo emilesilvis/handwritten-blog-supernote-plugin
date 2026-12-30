@@ -36,6 +36,25 @@ device and firmware combinations have passed the hardware acceptance matrix.
 Nothing is published automatically. Authors review the resulting private draft before
 adding it to their blog.
 
+### Upgrading and permissions
+
+Version 0.0.6 uses `sn-plugin-lib` 0.2.5. In a launch-only test on a Nomad running
+Chauvet 3.32.46, the 0.1.43 SDK produced a compatibility error and 0.2.5 opened
+on the first try. Pairing and rendering require separate testing. Install the
+update over the existing plugin to preserve its private notebook identifiers.
+
+The plugin checks [Supernote permissions](https://github.com/Supernote-Ratta/docs-plugin/blob/main/en/plugin-base/permission.mdx)
+when you use each feature. You can choose to allow access for one session.
+
+- Internet access is needed to pair and to upload.
+- Read Files lets the plugin read and render the open NOTE.
+- Only if the tablet refuses to save the latest strokes for lack of write access
+  (error 1501), the plugin asks for Modify Files and retries the save once.
+  Temporary PNGs stay in private plugin storage. Delete Files is never requested.
+
+Canceling or denying a request stops that operation. Retry or review the plugin
+under Settings → Apps → Plugins → handwritten.blog → Permissions.
+
 ## Security and privacy model
 
 The plugin does not ask for a Supernote password, OTP, Cloud token, or access to the user's
@@ -80,6 +99,7 @@ npm test -- --runInBand
 ./buildPlugin.sh
 ```
 
+The startup test runs the entry point with the real SDK and a simulated native host.
 The test suite includes an app-level PluginHost compatibility matrix for missing save, path,
 page-count, storage, renderer and rendered-file readback capabilities, plus diagnostic trace
 formatting and redaction coverage.

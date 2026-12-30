@@ -127,8 +127,7 @@ async function listPluginFiles(
     );
   }
 
-  // sn-plugin-lib 0.1.43 declares string[], but its Android RTNFileModule
-  // resolves {path, type} maps. Accept both shapes at this native boundary.
+  // Android hosts can return {path, type} maps or plain path strings.
   return entries.map(entry => {
     if (typeof entry === 'string') {
       return entry;

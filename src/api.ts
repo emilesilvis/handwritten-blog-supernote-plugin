@@ -1,3 +1,5 @@
+import {requirePermission} from './permissions';
+
 export const API_BASE_URL = 'https://handwritten.blog/api/supernote/v1';
 
 export type ImportStatus = 'accepted' | 'unchanged' | 'update_available';
@@ -37,6 +39,7 @@ export class APIError extends Error {
 }
 
 export async function pair(code: string): Promise<PairingResponse> {
+  await requirePermission('INTERNET');
   const response = await fetch(`${API_BASE_URL}/pairings`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -51,6 +54,7 @@ export async function uploadNotebook(
   manifest: object,
   pages: RenderedPage[],
 ): Promise<ImportResponse> {
+  await requirePermission('INTERNET');
   const body = new FormData();
   body.append('manifest', JSON.stringify(manifest));
   pages.forEach(page => {

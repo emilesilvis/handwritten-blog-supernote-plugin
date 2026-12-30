@@ -1,4 +1,5 @@
 import {sha256} from 'js-sha256';
+import config from '../PluginConfig.json';
 import {
   FileUtils,
   PluginCommAPI,
@@ -25,7 +26,11 @@ jest.mock('sn-plugin-lib', () => ({
     generateNotePng: jest.fn(),
     getNoteTotalPageNum: jest.fn(),
   },
-  PluginManager: {getPluginDirPath: jest.fn()},
+  PluginManager: {
+    getPluginDirPath: jest.fn(),
+    hasPermission: jest.fn(),
+    requestPermission: jest.fn(),
+  },
   PluginNoteAPI: {saveCurrentNote: jest.fn()},
 }));
 
@@ -33,6 +38,7 @@ const response = <T>(result: T) => ({success: true, result, error: null});
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(PluginManager.hasPermission).mockResolvedValue(1);
   (PluginNoteAPI.saveCurrentNote as jest.Mock).mockResolvedValue(
     response(true),
   );
@@ -54,8 +60,32 @@ beforeEach(() => {
   );
 });
 
+test('asks for read access before touching the NOTE and stops on cancellation', async () => {
+  jest.mocked(PluginManager.hasPermission).mockResolvedValue(0);
+  jest.mocked(PluginManager.requestPermission).mockResolvedValue(-1);
+  await expect(currentNotebook()).rejects.toThrow(/read access/i);
+  expect(PluginNoteAPI.saveCurrentNote).not.toHaveBeenCalled();
+  expect(PluginCommAPI.getCurrentFilePath).not.toHaveBeenCalled();
+  expect(PluginManager.requestPermission).toHaveBeenCalledWith(
+    'plugin.permission.FILE:READ',
+    expect.any(String),
+  );
+});
+
+test('rechecks read access before rendering after the identity choice', async () => {
+  const notebook = await currentNotebook();
+  jest.mocked(PluginManager.hasPermission).mockResolvedValue(0);
+  jest.mocked(PluginManager.requestPermission).mockResolvedValue(0);
+  await expect(renderNotebook(notebook, jest.fn())).rejects.toThrow(
+    /read access/i,
+  );
+  expect(PluginFileAPI.generateNotePng).not.toHaveBeenCalled();
+});
+
 test('saves the open NOTE before reading its path and page count', async () => {
   const notebook = await currentNotebook();
+  expect(config['uses-permissions']).toContain('plugin.permission.FILE:READ');
+  expect(PluginManager.requestPermission).not.toHaveBeenCalled();
 
   expect(notebook).toEqual({
     path: '/storage/emulated/0/Note/Morning.note',
@@ -154,6 +184,56 @@ test('names an unavailable plugin-directory bridge', async () => {
   await expect(currentNotebook()).rejects.toThrow(
     /PluginManager\.getPluginDirPath.*device model.*firmware/i,
   );
+});
+
+test('only requests write access if the host requires it to save current ink', async () => {
+  const save = jest.mocked(PluginNoteAPI.saveCurrentNote);
+  save.mockResolvedValueOnce({success: false, error: {code: 1501}});
+  jest
+    .mocked(PluginManager.hasPermission)
+    .mockResolvedValueOnce(1)
+    .mockResolvedValueOnce(0);
+  jest.mocked(PluginManager.requestPermission).mockResolvedValue(1);
+  await expect(currentNotebook()).resolves.toMatchObject({forceSaved: true});
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(PluginManager.requestPermission).toHaveBeenCalledWith(
+    'plugin.permission.FILE:WRITE',
+    expect.any(String),
+  );
+  expect(config['uses-permissions']).toContain('plugin.permission.FILE:WRITE');
+  expect(config['uses-permissions']).not.toContain(
+    'plugin.permission.FILE:DELETE',
+  );
+});
+
+test('a denied save permission stops the send without retrying or reading the NOTE', async () => {
+  jest
+    .mocked(PluginNoteAPI.saveCurrentNote)
+    .mockResolvedValue({success: false, error: {code: 1501}});
+  jest
+    .mocked(PluginManager.hasPermission)
+    .mockResolvedValueOnce(1)
+    .mockResolvedValueOnce(0);
+  jest.mocked(PluginManager.requestPermission).mockResolvedValue(0);
+  await expect(currentNotebook()).rejects.toThrow(/write access/i);
+  expect(PluginNoteAPI.saveCurrentNote).toHaveBeenCalledTimes(1);
+  expect(PluginCommAPI.getCurrentFilePath).not.toHaveBeenCalled();
+});
+
+test('never retries a write error twice or proceeds to send a stale NOTE', async () => {
+  jest.mocked(PluginNoteAPI.saveCurrentNote).mockResolvedValue({
+    success: false,
+    error: {code: 1501, message: 'Save refused.'},
+  });
+  await expect(currentNotebook()).rejects.toThrow('Save refused.');
+  expect(PluginNoteAPI.saveCurrentNote).toHaveBeenCalledTimes(2);
+  expect(PluginCommAPI.getCurrentFilePath).not.toHaveBeenCalled();
+});
+
+test('does not send if the save returns false', async () => {
+  jest.mocked(PluginNoteAPI.saveCurrentNote).mockResolvedValue(response(false));
+  await expect(currentNotebook()).rejects.toThrow('could not be saved');
+  expect(PluginCommAPI.getCurrentFilePath).not.toHaveBeenCalled();
 });
 
 test('stops when an available save function reports a real failure', async () => {
